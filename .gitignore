@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Local runtime data & downloaded models (keep repo lightweight and offline-ready)
+data/uploads/
+data/chroma/
+data/temp/
+logs/
+models/
+eval/results/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env

@@ -1,0 +1,22 @@
+# Offline Multimodal RAG - Pinned Dependencies
+# Verified in Python 3.11.9 virtual environment at D:\OfflineRAG\.venv (CPU-only).
+# Install PyTorch CPU wheel FIRST to avoid downloading ~2.5 GB CUDA binaries:
+#   pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
+
+# Core & config
+PyYAML==6.0.5
+Pillow==13.0.0
+pytest==9.2.0
+
+# Multimodal extraction
+PyMuPDF==2.3
+python-docx==1.2.0
+pytesseract==0.3.13
+faster-whisper==1.2.1
+
+# Embeddings, vector store, keyword baseline & UI
+torch==2.16.0+cpu
+sentence-transformers==6.3.0
+chromadb==1.5.9
+rank-bm25==0.2.2
+streamlit==1.69.0
