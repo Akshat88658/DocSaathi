@@ -81,7 +81,7 @@ class JobStatusResponse(BaseModel):
 
 class AskRequest(BaseModel):
     question: str
-    mode: Literal["semantic", "bm25"] = "semantic"
+    mode: Literal["semantic", "bm25", "hybrid"] = "semantic"
     top_k: int | None = Field(default=None, ge=1, le=10)
 
 

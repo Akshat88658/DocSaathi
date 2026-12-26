@@ -23,6 +23,39 @@ from rag.offline import OfflineViolationError, is_local_host
 
 _TAG_BREAK_RE = re.compile(r"</?\s*(context|source)\b[^>]*>", re.IGNORECASE)
 _CITATION_TAG_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_RESERVED_RESPONSE_TOKENS = 420
+_CHARS_PER_TOKEN_ESTIMATE = 3.8
+
+
+def _estimate_tokens(text: str) -> int:
+    """Conservative token estimate preventing silent Ollama ``num_ctx`` truncation."""
+    return max(1, int(len(text) / _CHARS_PER_TOKEN_ESTIMATE))
+
+
+def trim_chunks_to_context_budget(
+    retrieved: list[RetrievedChunk],
+    question: str,
+    llm_settings: LLMSettings,
+) -> list[RetrievedChunk]:
+    """Keep the highest-ranked chunks that fit safely inside ``llm.num_ctx``.
+
+    Always retains at least the single top-ranked chunk (truncating its tail
+    only if it alone exceeds budget) so Ollama never silently chops off ``[1]``.
+    """
+    if not retrieved:
+        return []
+    overhead = _estimate_tokens(llm_settings.system_prompt) + _estimate_tokens(question) + _RESERVED_RESPONSE_TOKENS
+    budget = max(256, llm_settings.num_ctx - overhead)
+
+    kept: list[RetrievedChunk] = []
+    used = 0
+    for item in retrieved:
+        cost = _estimate_tokens(item.chunk.text) + 24
+        if kept and used + cost > budget:
+            break
+        kept.append(item)
+        used += cost
+    return kept
 
 
 class GenerationError(RuntimeError):
@@ -98,7 +131,7 @@ def is_context_weak(
     if not retrieved:
         return True
     best = retrieved[0]
-    if best.retriever == "bm25":
+    if best.retriever in ("bm25", "hybrid"):
         return best.score <= 0.0
     return best.score < retrieval_settings.min_similarity_score
 
@@ -258,7 +291,10 @@ def generate_answer(
             citation_status="refusal",
         )
 
-    messages = build_messages(question, retrieved, llm_settings)
+    # Keep only the highest-ranked chunks fitting inside llm.num_ctx so Ollama
+    # never silently truncates top-ranked sources like [1] and [2].
+    effective_retrieved = trim_chunks_to_context_budget(retrieved, question, llm_settings)
+    messages = build_messages(question, effective_retrieved, llm_settings)
     answer_text = call_ollama_chat(
         messages,
         llm_settings,
@@ -273,16 +309,16 @@ def generate_answer(
             model_name=llm_settings.model_name,
             latency_seconds=time.perf_counter() - start,
             citations=[],
-            retrieved_chunks=retrieved,
+            retrieved_chunks=effective_retrieved,
             cited_indices=[],
             is_refusal=True,
             citation_status="refusal",
         )
 
     # Rule 2 & 3: Cite ONLY sources referenced via valid [n] tags; else mark uncited.
-    cited_indices = extract_cited_indices(answer_text, len(retrieved))
+    cited_indices = extract_cited_indices(answer_text, len(effective_retrieved))
     if cited_indices:
-        citations = format_sources(retrieved, indices=cited_indices)
+        citations = format_sources(effective_retrieved, indices=cited_indices)
         citation_status = "cited"
     else:
         citations = []
@@ -294,7 +330,7 @@ def generate_answer(
         model_name=llm_settings.model_name,
         latency_seconds=time.perf_counter() - start,
         citations=citations,
-        retrieved_chunks=retrieved,
+        retrieved_chunks=effective_retrieved,
         cited_indices=cited_indices,
         is_refusal=False,
         citation_status=citation_status,

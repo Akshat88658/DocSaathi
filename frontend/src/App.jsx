@@ -172,10 +172,11 @@ export default function App() {
         }
       ]);
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        { role: "error", content: err.message || "Failed to generate answer." }
-      ]);
+      const raw = err?.message || "Failed to generate answer.";
+      const friendly = /NetworkError|Failed to fetch/i.test(raw)
+        ? "Connection dropped or timed out while generating on CPU. Try Top-K 3–4, or wait a moment if Ollama is still finishing the previous request."
+        : raw;
+      setMessages((prev) => [...prev, { role: "error", content: friendly }]);
     } finally {
       setAsking(false);
     }
@@ -312,6 +313,7 @@ export default function App() {
               onChange={(e) => setMode(e.target.value)}
             >
               <option value="semantic">Semantic (ChromaDB)</option>
+              <option value="hybrid">Hybrid (Dense + BM25)</option>
               <option value="bm25">Keyword (BM25)</option>
             </select>
           </div>
@@ -328,6 +330,12 @@ export default function App() {
               }
             />
           </div>
+          {topK > 5 && (
+            <div className="status-row status-warn" style={{ marginTop: 8 }}>
+              On CPU, Top-K &gt; 5 is slower; extra chunks that exceed{" "}
+              <code>num_ctx</code> are trimmed automatically.
+            </div>
+          )}
         </section>
 
         <section className="panel">

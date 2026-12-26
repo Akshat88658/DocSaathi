@@ -1,4 +1,4 @@
-# Offline Multimodal RAG - Central Configuration (Project ID: PCSE28-005)
+# Offline Multimodal RAG - Central Configuration -
 # All tunable parameters, paths, and model names live here. Never hard-code them in code.
 #
 # Hardware profile detected on this machine (2026-12-26):

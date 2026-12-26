@@ -80,6 +80,34 @@ def _token_len(text: str, tokenizer: TokenCounter) -> int:
     return len(tokenizer.encode(text))
 
 
+def _tail_words_for_overlap(
+    text: str,
+    tokenizer: TokenCounter,
+    overlap_tokens: int,
+) -> str:
+    """Return trailing original words fitting within ``overlap_tokens``.
+
+    Avoids calling ``tokenizer.decode()`` on WordPiece tokenizers like
+    ``BAAI/bge-small-en-v1.5`` (uncased), which would lowercase text and insert
+    spaces around punctuation such as emails or acronyms.
+    """
+    if overlap_tokens <= 0:
+        return ""
+    words = text.split()
+    if not words:
+        return ""
+    chosen: list[str] = []
+    for word in reversed(words):
+        candidate = " ".join([word, *chosen])
+        if chosen and _token_len(candidate, tokenizer) > overlap_tokens:
+            break
+        if not chosen and _token_len(word, tokenizer) > overlap_tokens:
+            chosen.append(word)
+            break
+        chosen.insert(0, word)
+    return " ".join(chosen).strip()
+
+
 def _split_long_piece(
     text: str,
     tokenizer: TokenCounter,
@@ -87,20 +115,31 @@ def _split_long_piece(
     overlap_tokens: int,
     max_tokens: int,
 ) -> list[str]:
-    """Slice a single oversized text span by token window without losing words."""
-    ids = tokenizer.encode(text)
-    if not ids:
+    """Slice an oversized span along original word boundaries (preserves casing)."""
+    words = text.split()
+    if not words:
         return []
     limit = min(target_tokens, max_tokens)
-    step = max(1, limit - overlap_tokens)
     pieces: list[str] = []
-    for start in range(0, len(ids), step):
-        window = ids[start : start + limit]
-        chunk_text = tokenizer.decode(window).strip()
-        if chunk_text:
-            pieces.append(chunk_text)
-        if start + limit >= len(ids):
-            break
+    buf: list[str] = []
+
+    for word in words:
+        candidate = " ".join([*buf, word])
+        if buf and _token_len(candidate, tokenizer) > limit:
+            piece = " ".join(buf).strip()
+            if piece:
+                pieces.append(piece)
+            overlap = _tail_words_for_overlap(piece, tokenizer, overlap_tokens)
+            buf = overlap.split() if overlap else []
+            # Ensure adding the next word won't exceed limit after overlap.
+            while buf and _token_len(" ".join([*buf, word]), tokenizer) > limit:
+                buf.pop(0)
+        buf.append(word)
+
+    if buf:
+        tail = " ".join(buf).strip()
+        if tail:
+            pieces.append(tail)
     return pieces
 
 
@@ -160,11 +199,10 @@ def _split_text_to_windows(
                 if overlap_units and overlap_count + prev_tokens > settings.overlap_tokens:
                     break
                 if prev_tokens > settings.overlap_tokens:
-                    tail_ids = tokenizer.encode(prev)[-settings.overlap_tokens :]
-                    tail_text = tokenizer.decode(tail_ids).strip()
+                    tail_text = _tail_words_for_overlap(prev, tokenizer, settings.overlap_tokens)
                     if tail_text:
                         overlap_units.insert(0, tail_text)
-                        overlap_count += len(tail_ids)
+                        overlap_count += _token_len(tail_text, tokenizer)
                     break
                 overlap_units.insert(0, prev)
                 overlap_count += prev_tokens
@@ -264,11 +302,11 @@ def _chunk_docx_group(
             prev_tail = buf_texts[-1] if same_group and buf_texts else None
             _flush()
             if prev_tail and settings.overlap_tokens > 0:
-                tail_ids = tokenizer.encode(prev_tail)[-settings.overlap_tokens :]
-                tail_text = tokenizer.decode(tail_ids).strip()
-                if tail_text and len(tail_ids) + rec_tokens <= hard_cap:
+                tail_text = _tail_words_for_overlap(prev_tail, tokenizer, settings.overlap_tokens)
+                tail_tokens = _token_len(tail_text, tokenizer) if tail_text else 0
+                if tail_text and tail_tokens + rec_tokens <= hard_cap:
                     buf_texts = [tail_text]
-                    buf_tokens = len(tail_ids)
+                    buf_tokens = tail_tokens
                     buf_anchor = rec
 
         if buf_anchor is None:

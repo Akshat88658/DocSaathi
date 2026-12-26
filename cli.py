@@ -1,4 +1,4 @@
-"""Command-line entry point for Offline Multimodal RAG (PCSE28-005).
+"""Command-line entry point for Offline Multimodal RAG.
 
 Examples:
     python cli.py ingest path/to/folder
@@ -42,9 +42,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("question", help="Natural-language question to answer.")
     p_query.add_argument(
         "--mode",
-        choices=("semantic", "bm25"),
+        choices=("semantic", "bm25", "hybrid"),
         default="semantic",
-        help="Retrieval mode: semantic (ChromaDB) or bm25 (keyword baseline).",
+        help="Retrieval mode: semantic (ChromaDB), bm25 (keyword), or hybrid (RRF).",
     )
     p_query.add_argument(
         "--top-k",

@@ -66,11 +66,15 @@ def _render_sidebar(service: RAGService, status: ReadinessStatus) -> tuple[str, 
     st.sidebar.subheader("Retrieval Settings")
     mode = st.sidebar.radio(
         "Retriever",
-        options=("semantic", "bm25"),
+        options=("semantic", "hybrid", "bm25"),
         format_func=lambda m: (
-            "Semantic (ChromaDB)" if m == "semantic" else "Keyword Baseline (BM25)"
+            "Semantic (ChromaDB)"
+            if m == "semantic"
+            else "Hybrid (Dense + BM25)"
+            if m == "hybrid"
+            else "Keyword (BM25)"
         ),
-        horizontal=True,
+        horizontal=False,
     )
     top_k = st.sidebar.slider(
         "Top-K Sources",
