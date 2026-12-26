@@ -139,13 +139,29 @@ def main(
             allowed_hosts=config.offline.allowed_hosts,
         )
         print(result.answer)
-        if result.citations:
-            print("\nSources:")
+        if result.citation_status == "uncited":
+            print("\n[uncited] This answer has no [n] source tags.")
+        elif result.citations:
+            print("\nCitations:")
             for cite in result.citations:
                 print(f"  {cite}")
+
+        if not result.is_refusal and result.retrieved_chunks:
+            cited_set = set(result.cited_indices)
+            other_ctx = [
+                (idx, hit)
+                for idx, hit in enumerate(result.retrieved_chunks, start=1)
+                if idx not in cited_set
+            ]
+            if other_ctx:
+                print("\nRetrieved context:")
+                for idx, hit in other_ctx:
+                    label = hit.chunk.metadata.format_citation().strip("[]")
+                    print(f"  [{idx}] {label}")
+
         print(
-            f"\n(model={result.model_name}, mode={args.mode}, "
-            f"latency={result.latency_seconds:.2f}s)"
+            f"\n(status={result.citation_status}, model={result.model_name}, "
+            f"mode={args.mode}, latency={result.latency_seconds:.2f}s)"
         )
         return 0
 

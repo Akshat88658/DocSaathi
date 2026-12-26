@@ -216,7 +216,16 @@ class RetrievedChunk:
 
 @dataclass(frozen=True)
 class AnswerResult:
-    """Final grounded answer returned by the offline RAG pipeline."""
+    """Final grounded answer returned by the offline RAG pipeline.
+
+    ``citation_status`` is one of:
+    - ``"cited"``: answer contains at least one valid ``[n]`` tag.
+    - ``"uncited"``: answer is not a refusal, but contains no valid ``[n]`` tag.
+    - ``"refusal"``: context was weak or the model refused to answer.
+
+    ``citations`` lists ONLY the sources actually referenced by valid ``[n]``
+    tags in ``answer`` (always empty for ``"refusal"`` and ``"uncited"``).
+    """
 
     question: str
     answer: str
@@ -224,3 +233,6 @@ class AnswerResult:
     latency_seconds: float
     citations: list[str] = field(default_factory=list)
     retrieved_chunks: list[RetrievedChunk] = field(default_factory=list)
+    cited_indices: list[int] = field(default_factory=list)
+    is_refusal: bool = False
+    citation_status: str = "cited"

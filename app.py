@@ -1,4 +1,4 @@
-"""Streamlit UI for Offline Multimodal RAG (Project ID: PCSE28-005).
+"""Streamlit UI for Offline Multimodal RAG 
 
 All extraction, chunking, embedding, vector storage, retrieval, and Ollama
 calls live inside ``rag/``. This module handles only UI layout and display.
@@ -156,18 +156,44 @@ def _render_sidebar(service: RAGService, status: ReadinessStatus) -> tuple[str, 
     return mode, top_k
 
 
-def _render_sources(sources: list[dict[str, object]]) -> None:
-    """Render expandable numbered sources with location, score, and matched text."""
-    if not sources:
+def _render_chunk_list(items: list[dict[str, object]]) -> None:
+    """Render a list of numbered source or retrieved-context chunk entries."""
+    for src in items:
+        st.markdown(
+            f"**[{src['num']}] {src['file_name']}** — {src['location']} "
+            f"(`{src['retriever']}` score: `{src['score']:.3f}`)"
+        )
+        st.text(str(src["text"]))
+        st.divider()
+
+
+def _render_sources(
+    cited_sources: list[dict[str, object]],
+    retrieved_context: list[dict[str, object]],
+    citation_status: str,
+) -> None:
+    """Render citations separately from non-cited retrieved context.
+
+    - Refusals show NO citations.
+    - Answers without ``[n]`` tags show an explicit ``uncited`` warning label.
+    - Only referenced ``[n]`` sources appear under ``Citations``; all other
+      retrieved chunks appear separately under ``Retrieved context``.
+    """
+    if citation_status == "refusal":
         return
-    with st.expander(f"Sources ({len(sources)})", expanded=False):
-        for src in sources:
-            st.markdown(
-                f"**[{src['num']}] {src['file_name']}** — {src['location']} "
-                f"(`{src['retriever']}` score: `{src['score']:.3f}`)"
-            )
-            st.text(str(src["text"]))
-            st.divider()
+
+    if citation_status == "uncited":
+        st.warning(
+            "**Uncited:** This answer contains no `[n]` source tags and is not "
+            "explicitly tied to a retrieved chunk."
+        )
+    elif cited_sources:
+        with st.expander(f"Citations ({len(cited_sources)})", expanded=False):
+            _render_chunk_list(cited_sources)
+
+    if retrieved_context:
+        with st.expander(f"Retrieved context ({len(retrieved_context)})", expanded=False):
+            _render_chunk_list(retrieved_context)
 
 
 def main() -> None:
@@ -201,7 +227,11 @@ def main() -> None:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             if msg["role"] == "assistant":
-                _render_sources(msg.get("sources", []))
+                _render_sources(
+                    msg.get("cited_sources", []),
+                    msg.get("retrieved_context", []),
+                    msg.get("citation_status", "refusal"),
+                )
                 if msg.get("meta"):
                     st.caption(msg["meta"])
 
@@ -232,11 +262,13 @@ def main() -> None:
                 )
                 return
 
-        sources_payload: list[dict[str, object]] = []
-        for idx, hit in enumerate(result.retrieved_chunks, start=1):
-            meta = hit.chunk.metadata
-            sources_payload.append(
-                {
+        cited_set = set(result.cited_indices)
+        cited_sources: list[dict[str, object]] = []
+        retrieved_context: list[dict[str, object]] = []
+        if not result.is_refusal:
+            for idx, hit in enumerate(result.retrieved_chunks, start=1):
+                meta = hit.chunk.metadata
+                entry: dict[str, object] = {
                     "num": idx,
                     "file_name": meta.file_name,
                     "location": describe_location(meta),
@@ -244,21 +276,27 @@ def main() -> None:
                     "score": hit.score,
                     "text": hit.chunk.text,
                 }
-            )
+                if idx in cited_set:
+                    cited_sources.append(entry)
+                else:
+                    retrieved_context.append(entry)
 
         meta_caption = (
+            f"Status: {result.citation_status} · "
             f"Response time: {result.latency_seconds:.2f}s · "
             f"Model: {result.model_name} · Retriever: {mode}"
         )
         st.markdown(result.answer)
-        _render_sources(sources_payload)
+        _render_sources(cited_sources, retrieved_context, result.citation_status)
         st.caption(meta_caption)
 
         st.session_state.messages.append(
             {
                 "role": "assistant",
                 "content": result.answer,
-                "sources": sources_payload,
+                "cited_sources": cited_sources,
+                "retrieved_context": retrieved_context,
+                "citation_status": result.citation_status,
                 "meta": meta_caption,
             }
         )

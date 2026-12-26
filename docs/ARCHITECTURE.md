@@ -67,3 +67,13 @@ flowchart TB
 | `scripts/download_models.py` | Only script permitted to download models into `models/` and verify Ollama |
 | `eval/metrics.py` | Source-location relevance matching (survives re-chunking) + P@K, R@K, MRR@K |
 | `eval/run_eval.py` | Compares Dense vs BM25 on the same chunks using `eval/questions.jsonl` |
+
+---
+
+## Local Web Deployment (FastAPI + React/Vite)
+
+Added after core pipeline verification while keeping legacy `app.py` (Streamlit) working:
+- **Backend (`backend/`)** — FastAPI wrapping `rag/service.py` (zero duplicated RAG logic), single-job CPU lock (`backend/jobs.py`), request/response validation (`backend/schemas.py`), optional password-protected LAN mode (`RAG_LAN_PASSWORD` / `X-API-Password`), and static serving of `frontend/dist` on one port (`127.0.0.1:8000` by default).
+- **Frontend (`frontend/`)** — React + Vite with zero CDNs, zero web fonts, system font stack, multi-file upload with progress bar, job polling, indexed file list + delete, chat, separate **Citations** and **Retrieved context** disclosures, explicit **Uncited** warning badge, and zero citations on refusal.
+- **Contract:** [docs/API_CONTRACT.md](API_CONTRACT.md)
+- **Scripts:** `scripts/dev.ps1` (dev mode: `:8000` + `:5173`), `scripts/run.ps1` (single-port production mode + optional `-Lan` with manual firewall instructions; `-Streamlit` runs legacy `app.py`).

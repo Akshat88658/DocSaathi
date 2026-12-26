@@ -361,7 +361,7 @@ class TestPipelineEndToEnd(unittest.TestCase):
                 self.assertIn("[indexed]", text)
                 self.assertIn("[skipped_duplicate]", text)
                 self.assertIn("guide.pdf", text)
-                self.assertIn("Sources:", text)
+                self.assertIn("Citations:", text)
                 self.assertIn("Deleted 1 chunk(s)", text)
         finally:
             server.shutdown()

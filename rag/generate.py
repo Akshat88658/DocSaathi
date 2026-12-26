@@ -22,6 +22,7 @@ from rag.models import AnswerResult, RetrievedChunk
 from rag.offline import OfflineViolationError, is_local_host
 
 _TAG_BREAK_RE = re.compile(r"</?\s*(context|source)\b[^>]*>", re.IGNORECASE)
+_CITATION_TAG_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 class GenerationError(RuntimeError):
@@ -37,13 +38,56 @@ def sanitize_document_text(text: str) -> str:
     return _TAG_BREAK_RE.sub(lambda m: m.group(0).replace("<", "[").replace(">", "]"), text)
 
 
-def format_sources(retrieved: list[RetrievedChunk]) -> list[str]:
-    """Build numbered citation legend entries like ``[1] paper.pdf, p. 3``."""
+def format_sources(
+    retrieved: list[RetrievedChunk],
+    indices: list[int] | None = None,
+) -> list[str]:
+    """Build numbered citation legend entries like ``[1] paper.pdf, p. 3``.
+
+    When ``indices`` is supplied (1-indexed), only those sources are returned.
+    """
+    if indices is None:
+        selected = list(range(1, len(retrieved) + 1))
+    else:
+        selected = [i for i in indices if 1 <= i <= len(retrieved)]
     citations: list[str] = []
-    for idx, item in enumerate(retrieved, start=1):
-        label = item.chunk.metadata.format_citation().strip("[]")
+    for idx in selected:
+        label = retrieved[idx - 1].chunk.metadata.format_citation().strip("[]")
         citations.append(f"[{idx}] {label}")
     return citations
+
+
+def extract_cited_indices(answer_text: str, max_index: int) -> list[int]:
+    """Return sorted unique 1-indexed ``[n]`` citation numbers present in ``answer_text``.
+
+    Handles single tags (``[1]``) and grouped tags (``[1, 2]``), ignoring any
+    out-of-range numbers that do not correspond to a retrieved chunk.
+    """
+    if max_index <= 0:
+        return []
+    found: set[int] = set()
+    for group in _CITATION_TAG_RE.findall(answer_text):
+        for raw_num in group.split(","):
+            num = int(raw_num.strip())
+            if 1 <= num <= max_index:
+                found.add(num)
+    return sorted(found)
+
+
+def is_refusal_answer(answer_text: str, not_found_message: str) -> bool:
+    """Detect whether an LLM response refused to answer from the given context."""
+    cleaned = " ".join(answer_text.strip().strip("\"'").lower().split()).rstrip(".!")
+    target = " ".join(not_found_message.strip().strip("\"'").lower().split()).rstrip(".!")
+    if not cleaned:
+        return False
+    if target and cleaned == target:
+        return True
+    if target and target in cleaned and len(cleaned) <= len(target) + 25:
+        return True
+    return (
+        "could not find the answer in the uploaded" in cleaned
+        or "answer was not found in the uploaded" in cleaned
+    )
 
 
 def is_context_weak(
@@ -209,6 +253,9 @@ def generate_answer(
             latency_seconds=time.perf_counter() - start,
             citations=[],
             retrieved_chunks=retrieved,
+            cited_indices=[],
+            is_refusal=True,
+            citation_status="refusal",
         )
 
     messages = build_messages(question, retrieved, llm_settings)
@@ -217,7 +264,30 @@ def generate_answer(
         llm_settings,
         allowed_hosts=allowed_hosts,
     )
-    citations = format_sources(retrieved)
+
+    # Rule 1: Refusals show NO citations.
+    if is_refusal_answer(answer_text, llm_settings.not_found_message):
+        return AnswerResult(
+            question=question,
+            answer=answer_text,
+            model_name=llm_settings.model_name,
+            latency_seconds=time.perf_counter() - start,
+            citations=[],
+            retrieved_chunks=retrieved,
+            cited_indices=[],
+            is_refusal=True,
+            citation_status="refusal",
+        )
+
+    # Rule 2 & 3: Cite ONLY sources referenced via valid [n] tags; else mark uncited.
+    cited_indices = extract_cited_indices(answer_text, len(retrieved))
+    if cited_indices:
+        citations = format_sources(retrieved, indices=cited_indices)
+        citation_status = "cited"
+    else:
+        citations = []
+        citation_status = "uncited"
+
     return AnswerResult(
         question=question,
         answer=answer_text,
@@ -225,4 +295,7 @@ def generate_answer(
         latency_seconds=time.perf_counter() - start,
         citations=citations,
         retrieved_chunks=retrieved,
+        cited_indices=cited_indices,
+        is_refusal=False,
+        citation_status=citation_status,
     )

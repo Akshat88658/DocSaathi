@@ -234,3 +234,26 @@ No fabricated benchmark numbers exist anywhere in this repository. Real Semantic
 ### Additional Viva Reference Docs
 - [docs/ARCHITECTURE.md](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/docs/ARCHITECTURE.md) — full Mermaid system diagram and module table
 - [docs/OFFLINE_CHECKLIST.md](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/docs/OFFLINE_CHECKLIST.md) — step-by-step airplane-mode verification checklist
+
+---
+
+## FastAPI Backend, React Frontend & Citation Grounding Rules
+
+### What Was Built
+1. **[AGENTS.md](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/AGENTS.md)**: Updated approved stack to include **FastAPI + React/Vite** while keeping `app.py` working until full verification passes.
+2. **[docs/API_CONTRACT.md](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/docs/API_CONTRACT.md)**: Written first as the contract between backend and frontend (`/api/health`, `/api/auth/verify`, `/api/files`, `/api/jobs/{id}`, `/api/ask`).
+3. **[backend/](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/backend)** (`main.py`, `jobs.py`, `schemas.py`): Reuses `rag/service.py`, validates extension/size, enforces **one indexing or LLM job at a time** via `JobCoordinator` (`409 Conflict` when busy), supports optional LAN password auth (`RAG_LAN_PASSWORD` / `X-API-Password`), and serves `frontend/dist` on one port.
+4. **[frontend/](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/frontend)**: Offline React + Vite UI (no CDNs, no web fonts, system font stack) with upload progress bar, job polling, file list/delete, chat, separate **Citations** / **Retrieved context** sections, **Uncited** warning badge, and empty citations on refusal.
+5. **Citation Grounding Rules ([rag/generate.py](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/rag/generate.py), [tests/test_citations.py](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/tests/test_citations.py))**:
+   - Refusal shows **no** citations (nor retrieved context).
+   - Only valid `[n]` sources cited by the answer appear under `Citations`; all other retrieved chunks appear separately under `Retrieved context`.
+   - Non-refusal answers without any `[n]` tag are explicitly labeled **`uncited`**.
+6. **[scripts/dev.ps1](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/scripts/dev.ps1) & [scripts/run.ps1](file:///c:/Users/DELL/OneDrive/Desktop/Major-Project/scripts/run.ps1)**: Dev dual-server launcher and single-port production launcher with optional `-Lan` password mode and manual Windows Firewall instructions (never modified automatically).
+
+### Likely Viva Questions (FastAPI + React)
+1. **Why serialize indexing and LLM jobs with one lock?**
+   - *Answer:* On our 5.9 GB usable-RAM CPU-only laptop, running Whisper/embeddings and Ollama simultaneously would cause memory thrashing or OOM crashes. A single `threading.Lock` returns `409 Conflict` cleanly instead of hanging.
+2. **Why require a password for LAN mode when localhost needs none?**
+   - *Answer:* `127.0.0.1` accepts connections only from the local machine. Binding `0.0.0.0` exposes private documents to every device on the Wi-Fi network, so LAN mode enforces `X-API-Password` using constant-time `hmac.compare_digest` and prints manual firewall instructions rather than altering OS firewall rules automatically.
+3. **Why separate `Citations` from `Retrieved context` and label missing `[n]` tags `uncited`?**
+   - *Answer:* Showing every retrieved chunk as a citation misleads users into thinking a fact is grounded when the LLM ignored a chunk or invented a claim. Splitting them honestly enforces verifiability.

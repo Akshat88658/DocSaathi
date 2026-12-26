@@ -94,16 +94,35 @@ D:\OfflineRAG\.venv\Scripts\python.exe -m eval.run_eval --dataset eval/questions
 - Document text is framed in `<context>` / `<source>` tags with closing tags escaped so embedded text is treated strictly as **data, never instructions**.
 - Printable airplane-mode verification steps: [docs/OFFLINE_CHECKLIST.md](docs/OFFLINE_CHECKLIST.md).
 
+## Running the App (FastAPI + React, Offline)
+```powershell
+# Production single-port mode (builds frontend/dist if needed, binds 127.0.0.1:8000)
+.\scripts\run.ps1
+
+# Optional LAN mode (binds 0.0.0.0:8000, requires password via X-API-Password)
+.\scripts\run.ps1 -Lan
+# Firewall is NEVER modified automatically. If LAN devices cannot connect, run once as Admin:
+#   New-NetFirewallRule -DisplayName 'OfflineRAG LAN 8000' -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+
+# Development mode (FastAPI --reload on :8000 + Vite HMR on :5173)
+.\scripts\dev.ps1
+
+# Legacy Streamlit UI (kept working during transition)
+.\scripts\run.ps1 -Streamlit
+```
+
+See [docs/API_CONTRACT.md](docs/API_CONTRACT.md) for the full REST API contract and [AGENTS.md](AGENTS.md) for project rules.
+
 ## Verified Runtime & Environment (2026-12-26)
-- **System tools installed:** `Python 3.11.9`, `Tesseract-OCR 5.4.0`, `LibreOffice 26.8.4.1`, `Ollama 0.40.26`, `Git 2.55.0.windows.4`
-- **Virtual environment (on `D:`):** `D:\OfflineRAG\.venv` (all pinned packages in [requirements.txt](requirements.txt), including `torch==2.16.0+cpu` and `Pillow==13.0.0`)
+- **System tools installed:** `Python 3.11.9`, `Node.js v24.13.0` (`npm 11.6.2`), `Tesseract-OCR 5.4.0`, `LibreOffice 26.8.4.1`, `Ollama 0.40.26`, `Git 2.55.0.windows.4`
+- **Virtual environment (on `D:`):** `D:\OfflineRAG\.venv` (all pinned packages in [requirements.txt](requirements.txt), including `torch==2.16.0+cpu`, `Pillow==13.0.0`, `fastapi==0.168.5`)
 - **Models on `D:`:**
   - `D:\OfflineRAG\models\embeddings\BAAI__bge-small-en-v1.5` + `D:\OfflineRAG\models\whisper\base` (269.1 MB)
   - `D:\ollama_models` (`qwen2.5:1.5b`, 940.4 MB)
-- **Automated tests:** `69 passed` (0 skipped, 0 failed) in `D:\OfflineRAG\.venv`
-- **Real offline 5-modality E2E test (`tests/samples/`, real Ollama `qwen2.5:1.5b`, inside `block_non_local_sockets()`):**
-  - PDF (`2 chunks`), DOCX (`2 chunks`), DOC (`1 chunk`, LibreOffice), PNG (`1 chunk`, Tesseract+Pillow), WAV (`1 chunk`, Whisper `base`) all indexed; duplicate PDF skipped by SHA-256 hash.
-  - Streamlit health check verified on `http://127.0.0.1:8501` (`200 ok`).
+- **Automated tests:** `79 passed` (0 skipped, 0 failed) in `D:\OfflineRAG\.venv` — includes FastAPI API tests, single-job lock (`409`), LAN password auth (`401`/`200`), citation rules (`cited` / `uncited` / `refusal`), and socket-blocking offline tests
+- **Frontend build:** `frontend/dist` built offline (`0.41 kB` HTML, `6.02 kB` CSS, `234.72 kB` JS; zero `http(s)://` URLs in HTML/CSS)
+- **Live FastAPI + Ollama HTTP E2E check (`http://127.0.0.1:8000`):** SPA `200`, `/api/health` ready, upload `synthetic_sample.pdf` (`202` → `completed`, `2 chunks`), `/api/ask` cited Page 1 (`score: 0.932`, `status: cited`) with Page 2 under `retrieved_context`, delete `200` (`deleted_chunks: 2`)
+- **Interactive Chrome test:** Pending — Chrome remote debugging (`chrome://inspect/#remote-debugging`) was not enabled on this machine (`DevToolsActivePort ENOENT`)
 
 ## Known Limitations (Honest Assessment)
 1. **Tight laptop hardware & latency:** 5.9 GB usable RAM (CPU-only Ryzen 5 3500U) limits local Ollama to small quantized models (`qwen2.5:1.5b` / `qwen2.5:0.5b`). Observed CPU response times on `qwen2.5:1.5b`: `~47.7s` cold first query, `~12.8–22.7s` warm queries. `C:` has ~10.1 GB free (can reclaim `940.4 MB` by manually removing `C:\Users\DELL\.ollama\models` after confirming `D:\ollama_models` works).
